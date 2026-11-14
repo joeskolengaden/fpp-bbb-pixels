@@ -39,11 +39,11 @@
 #include <linux/spi/spidev.h>
 #include <linux/types.h>
 
-// Plugin.h defines FPP_PLUGIN_API_VERSION only on the modern (6.x+) API.
-// On 5.4 it just declares the old FPPPlugin base (no channel-output plugins).
+// FPP 5.x has ChannelOutputBase.h; 6.x and later renamed it ChannelOutput.h. Test for the old header: the FPP_PLUGIN_API_VERSION macro only exists
+// from 10.x, so it cannot tell 5.x from 6-9, and testing for the new name would false-match 5.x's channeloutput.h on a case-insensitive filesystem.
 #include "Plugin.h"
 
-#if defined(FPP_PLUGIN_API_VERSION)
+#if !__has_include("channeloutput/ChannelOutputBase.h")
 #define SPIPIXELS_NEW_API 1
 #include "channeloutput/ChannelOutput.h"
 #include "overlays/PixelOverlay.h"
@@ -59,6 +59,19 @@ using FPPOutputBase = ChannelOutputBase;
 #include "channeloutput/PixelString.h"
 
 #include "SPIChipFormat.h"
+
+// Number of pixel-data channels on a PixelString. FPP 5.4-9.x keeps it in m_outputChannels; FPP 10.x replaced that with m_outputBytes, which also
+// counts the protocol preamble and the bytes per channel (16-bit protocols), so derive it there. Overload resolution picks whichever member exists.
+template <class T>
+static auto pixelChannels(const T& s, int) -> decltype(static_cast<int>(s.m_outputChannels)) {
+    return s.m_outputChannels;
+}
+template <class T>
+static int pixelChannels(const T& s, long) {
+    int bpc = s.m_bytesPerChannel > 0 ? s.m_bytesPerChannel : 1;
+    return (s.m_outputBytes - static_cast<int>(s.m_preamble.size())) / bpc;
+}
+#define PIXEL_CHANNELS(ps) pixelChannels(*(ps), 0)
 
 /////////////////////////////////////////////////////////////////////////////
 
@@ -104,7 +117,7 @@ public:
                 delete port.string;
                 return 0;
             }
-            if (port.string->m_outputChannels == 0) {
+            if (PIXEL_CHANNELS(port.string) == 0) {
                 delete port.string; // nothing on this port
                 continue;
             }
@@ -134,8 +147,8 @@ public:
             }
             port.device = dev;
 
-            port.nPix = port.string->m_outputChannels / 3;
-            port.rgb.assign(port.string->m_outputChannels, 0);
+            port.nPix = PIXEL_CHANNELS(port.string) / 3;
+            port.rgb.assign(PIXEL_CHANNELS(port.string), 0);
             port.wireLen = spiWireSize(port.chip, port.nPix);
             port.wire.assign(port.wireLen, 0);
             port.chunk = spidevBufsiz();
@@ -189,7 +202,7 @@ public:
             PixelString* ps = p.string;
             int min = FPPD_MAX_CHANNELS;
             int max = -1;
-            for (int c = 0; c < ps->m_outputChannels; c++) {
+            for (int c = 0; c < PIXEL_CHANNELS(ps); c++) {
                 int ch = ps->m_outputMap[c];
                 if (ch < FPPD_MAX_CHANNELS) {
                     if (ch < min)
@@ -209,7 +222,7 @@ public:
             // Apply the channel map + brightness/gamma exactly like the built-in
             // pixel outputs (this is what PixelString::prepareOutput does on 6+,
             // done inline here so it also works on 5.4 which lacks that helper).
-            for (int c = 0; c < ps->m_outputChannels; c++)
+            for (int c = 0; c < PIXEL_CHANNELS(ps); c++)
                 p.rgb[c] = ps->m_brightnessMaps[c][channelData[ps->m_outputMap[c]]];
             spiFormat(p.chip, p.rgb.data(), p.nPix, p.wire.data());
         }

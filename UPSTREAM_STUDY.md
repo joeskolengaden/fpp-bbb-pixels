@@ -61,7 +61,7 @@ no fppd restarts by the plugin itself. A later core PR (a `SPIPixels` channel ou
 ## Gaps in our own evidence (what a reviewer would find)
 
 1. **Never run on 10.x.** Everything was proven on one BeagleBone Green with FPP 5.4.1.
-2. **No real chip lit** in this work. Verification was wire-byte dumps, compiler flags, byte-level cross-checks, the PRU bit period and a pad sampler.
+2. **No real chip lit** that I can find a record of in this work. Verification was wire-byte dumps, compiler flags, byte-level cross-checks, the PRU bit period and a pad sampler.
 3. **Pulse widths unverified.** The pad sampler reads in ~200 ns steps; releases 1.0.1-1.0.2 quoted its readings as measurements (corrected in 1.0.4). Per the 1.0.2 finding (itself a sampler reading, so unconfirmed), the PRU loop cannot make a 0-bit shorter than about 220 ns, which probably affects the 0.3 us family (preset 15) and any short-pulse chip. Pulse width needs a scope or logic analyzer.
 4. **One board, one cape layout** (WL48). No second controller or standard Falcon cape.
 5. **No fpp-tests scenario, no Playwright test, no help pages, no clang-format run** on any of the C++ we would submit.

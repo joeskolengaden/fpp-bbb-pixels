@@ -48,7 +48,10 @@ def one(fpp, base, key, label, timing, order, kind, fps):
     px = pixels_for(timing, order, budget, 0.95 if kind == "hold" else 1.15)
     wms, bpp = wire_ms(timing, order, px)
     cfg, ch = stress.build(base, timing, order, px)
-    n0 = int(m.ssh("wc -l < %s" % LOG).strip().split()[-1] or 0)
+    try:
+        n0 = int(m.ssh("wc -l < %s" % LOG).split()[-1])      # the board's login banner precedes the number, so take the last token
+    except (ValueError, IndexError):
+        n0 = 0                                               # no line count: scan the whole log (may include older LIMIT lines)
     fpp.put_config(cfg); fpp.restart()
     r = pm.run_point(fpp, ch * 48, fps)
     new = m.ssh("tail -n +%d %s | grep -E 'BBB48String (LIMIT|frame budget)|Unable to start PRU|segfault|terminate called' | head -12" % (n0 + 1, LOG))
