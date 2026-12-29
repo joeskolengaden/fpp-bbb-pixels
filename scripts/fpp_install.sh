@@ -8,5 +8,5 @@ mkdir -p "$(dirname "$LOG")" 2>/dev/null
 echo "fpp-bbb-pixels: installing from $PLUGINDIR (log: $LOG)"
 bash "$PLUGINDIR/install.sh" 2>&1 | tee "$LOG"
 rc=${PIPESTATUS[0]}
-if [ "$rc" -eq 0 ]; then rm -f /home/fpp/media/config/fbp-needs-reapply; else echo "fpp-bbb-pixels: install FAILED (rc=$rc); FPP was rolled back to stock by the installer. See $LOG"; fi
+if [ "$rc" -eq 0 ]; then rm -f /home/fpp/media/config/fbp-needs-reapply; else echo "fpp-bbb-pixels: install FAILED (rc=$rc). A failed check changes nothing; a failed build puts FPP back to stock. See the ERROR line in $LOG"; fi
 exit $rc

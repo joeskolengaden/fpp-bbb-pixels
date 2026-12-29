@@ -11,7 +11,7 @@ Wire time = (pixels x wire bytes per pixel + preamble) x 8 x measured bit period
 (Pacing alone is NOT a hold: fppd keeps its frame rate and silently updates only the first part of an over-long port.)
 
   python3 stress_ics.py --out results/stress-ics.jsonl [--only tm1814,tx1812] [--fps 20]
-The live pixel config is restored byte-for-byte at the end (copy kept on the board in /tmp/co-bbbStrings.exact).
+The board's settings are saved and restored byte-for-byte, and pixelselect is paused, by measure_limits.board_state().
 """
 import argparse, json, os, re, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,7 +23,8 @@ import stress
 
 # bit period in ns measured on the board per Pixel Timing preset (live_timing_all.py); 11 (Custom) is not part of this sweep
 PERIOD_NS = {0: 1244, 1: 1319, 2: 1713, 3: 2506, 4: 2507, 5: 2066, 6: 1245, 7: 1244, 8: 1092, 9: 1244, 10: 1244,
-             12: 1293, 13: 1243, 14: 1243, 15: 1243, 16: 1250, 17: 1243, 18: 1244}
+             12: 1293, 13: 1243, 14: 1243, 15: 1243, 16: 1250, 17: 1243, 18: 1244,
+             19: 2495, 20: 2370, 21: 1368}    # 19-21: expected; live_timing_all.py measures them
 PREAMBLE_BYTES = {6: 8, 9: 6, 10: 15, 16: 9}     # setup bytes sent at the start of every port
 RESET_MS = 0.3
 LOG = "/home/fpp/media/logs/fppd.log"
@@ -71,7 +72,8 @@ def one(fpp, base, key, label, timing, order, kind, fps):
     else:
         ok = paced and working and bool(limit_lines) and not crashed and alive
     why = []
-    if not working: why.append("output not working (work_ms_avg %s)" % r.get("work_ms_avg"))
+    if not r.get("log_rows"): why.append("no frame timing lines in fppd.log (nothing was measured)")
+    elif not working: why.append("output not working (work_ms_avg %s)" % r.get("work_ms_avg"))
     if not paced: why.append("fppd missed its frame rate")
     if kind == "hold" and limit_lines: why.append("driver raised a LIMIT warning")
     if kind == "over" and not limit_lines: why.append("driver did not report the overrun")
@@ -91,12 +93,11 @@ def main():
     fpp = FPP(a.fpp)
     m.push("mkfseq.py", "perfwin.py")
     base, bk = fpp.backup_config(os.path.join(HERE, "results", "config-backups"))
-    m.ssh("cp -p /home/fpp/media/config/co-bbbStrings.json /tmp/co-bbbStrings.exact")
     print("starting pixel config saved to", bk)
-    m.ssh("""python3 -c "import json;json.dump({'name':'perf','version':3,'repeat':0,'loopCount':0,'empty':False,'desc':'','random':0,'leadIn':[],'mainPlaylist':[{'type':'sequence','enabled':1,'playOnce':0,'sequenceName':'perf.fseq','duration':0}],'leadOut':[],'playlistInfo':{'total_duration':None,'total_items':1}},open('/home/fpp/media/playlists/perf.json','w'),indent=2)" """)
     want = set(x for x in a.only.split(",") if x)
     bad = 0
-    try:
+    with m.board_state(fpp):
+        m.ssh(pm.PLAYLIST)
         for key, label, timing, order, *_ in CASES:
             if want and key not in want:
                 continue
@@ -107,15 +108,7 @@ def main():
                     key, kind, r["pixels"], r["wire_ms"], r["budget_ms"], (r["metrics"] or {}).get("work_ms_avg"),
                     "PASS" if r["ok"] else "FAIL", r["why"]), flush=True)
                 stress.rec(a.out, **r)
-    finally:
-        try:
-            fpp.stop_playlist()
-            m.ssh("sudo rm -f /home/fpp/media/sequences/perf.fseq /home/fpp/media/playlists/perf.json")
-            m.ssh("cp -p /tmp/co-bbbStrings.exact /home/fpp/media/config/co-bbbStrings.json")
-            fpp.restart()
-        except Exception as e:
-            print("!! restore failed:", e)
-        print("restored, sha256 %s" % m.ssh("sha256sum /home/fpp/media/config/co-bbbStrings.json").strip()[:16])
+    print("restored, sha256 %s" % m.ssh("sha256sum /home/fpp/media/config/co-bbbStrings.json").strip()[:16])
     print("FAILURES: %d" % bad)
     sys.exit(1 if bad else 0)
 

@@ -8,7 +8,7 @@ stress.py - push the board to its limits, software only (no wiring, nothing a ch
   D  soak           the 48 x 1500 px load for --soak minutes, sampled every 30 s: fppd CPU, load, free memory, SoC temperature, late frames, errors
   E  restart storm  fppd restarted N times with the full 48-port config (PRU recompiled and restarted each time) + one SIGKILL of fppd
 A phase "holds" when achieved fps >= 97% of the target, <= 3% late lines and no errors (same criterion as perf_matrix.py).
-The original pixel config is restored by the caller byte-for-byte; this script also puts back what it can through the API.
+The board's settings are saved and restored byte-for-byte by measure_limits.board_state().
 
   python3 stress.py --out results/stress.jsonl [--soak 8] [--storm 8] [--phases A,B,C,D,E]
 """
@@ -76,11 +76,10 @@ def main():
     m.push("mkfseq.py", "perfwin.py")
     base, bk = fpp.backup_config(os.path.join(HERE, "results", "config-backups"))
     print("starting pixel config saved to", bk)
-    m.ssh("""python3 -c "import json;json.dump({'name':'perf','version':3,'repeat':0,'loopCount':0,'empty':False,'desc':'','random':0,'leadIn':[],'mainPlaylist':[{'type':'sequence','enabled':1,'playOnce':0,'sequenceName':'perf.fseq','duration':0}],'leadOut':[],'playlistInfo':{'total_duration':None,'total_items':1}},open('/home/fpp/media/playlists/perf.json','w'),indent=2)" """)
-    fpp.req("/api/settings/LogLevel_ChannelOut", "PUT", "debug")
     t_start = temp_c()
     print("SoC temperature at start: %s C" % t_start, flush=True)
-    try:
+    with m.board_state(fpp):
+        m.ssh(pm.PLAYLIST)
         if "A" in ph:
             print("\n== A: pixel ladder, 48 ports, Normal timing, GRB ==", flush=True)
             for fps, ladder in ((20, [1200, 1500, 1600, 1650, 1700, 1800]), (40, [700, 800, 830, 860, 900])):
@@ -119,7 +118,7 @@ def main():
                 stop = threading.Event(); hits = [0, 0]
                 def hammer():
                     while not stop.is_set():
-                        for path in ("/api/fppd/status", "/api/system/status", "/api/fppd/version", "/api/system/info"):
+                        for path in ("/api/fppd/status", "/api/system/status", "/api/fppd/version"):
                             try:
                                 urllib.request.urlopen(a.fpp + path, timeout=5).read(); hits[0] += 1
                             except Exception:
@@ -136,21 +135,24 @@ def main():
             cfg, ch = build(base, 0, "GRB", 1500)
             fpp.put_config(cfg); fpp.restart(); fpp.stop_playlist()
             m.ssh("sudo rm -f /home/fpp/media/sequences/perf.fseq; python3 /tmp/mkfseq.py /home/fpp/media/sequences/perf.fseq %d %d 50" % (ch * 48, 40), 300)
-            fpp.req("/api/command/Start%20Playlist/perf/true/false"); time.sleep(4)
+            if not pm.start_playing(fpp):
+                raise RuntimeError("the soak playlist never started")
             t_end = time.time() + a.soak * 60; k = 0; worst_temp = 0; bad = 0
-            mem0 = None
+            pid0 = m.ssh("pgrep -n -x fppd").split()[-1]
             while time.time() < t_end:
                 out = m.ssh("python3 /tmp/perfwin.py 30", 90)
                 line = [l for l in out.splitlines() if l.startswith("{")]
                 r = json.loads(line[-1]) if line else None
                 tc = temp_c(); worst_temp = max(worst_temp, tc or 0); k += 1
-                load = m.ssh("cat /proc/loadavg").split()[-5:-2]
-                mem0 = mem0 or (r or {}).get("mem_free_mb")
-                ok = holds(r, 20); bad += not ok
-                print("  t+%4.1f min cpu=%5s%% mem_free=%sMB temp=%sC late=%-3s achieved=%s %s" % (
-                    k * 0.5, (r or {}).get("fppd_cpu_pct"), (r or {}).get("mem_free_mb"), tc, (r or {}).get("late_lines"), (r or {}).get("achieved_fps"),
-                    "ok" if ok else "MISS"), flush=True)
-                rec(a.out, phase="D", minute=k * 0.5, metrics=r, holds=ok, temp=tc)
+                pid = m.ssh("pgrep -n -x fppd").split()
+                rss = m.ssh("grep VmRSS /proc/$(pgrep -n -x fppd)/status").split()
+                pid, rss = (pid[-1] if pid else None), (int(rss[-2]) if len(rss) > 1 else None)
+                ok = holds(r, 20) and pid == pid0; bad += not ok
+                print("  t+%5.1f min cpu=%5s%% fppd_rss=%sKB mem_free=%sMB late=%-3s achieved=%s %s%s" % (
+                    k * 0.5, (r or {}).get("fppd_cpu_pct"), rss, (r or {}).get("mem_free_mb"), (r or {}).get("late_lines"), (r or {}).get("achieved_fps"),
+                    "ok" if ok else "MISS", "" if pid == pid0 else " (fppd RESTARTED)"), flush=True)
+                rec(a.out, phase="D", minute=k * 0.5, metrics=r, holds=ok, temp=tc, rss_kb=rss, pid=pid)
+                pid0 = pid
                 if tc and tc > 88:
                     print("  !! SoC above 88 C: stopping the soak early"); break
             fpp.stop_playlist()
@@ -186,13 +188,7 @@ def main():
             rec(a.out, phase="E", restarts=a.storm, ok=okc, avg_s=round(sum(times) / len(times), 1), sigkill_recovery_s=back)
             if not back:
                 m.ssh("sudo systemctl start fppd")
-    finally:
-        try:
-            fpp.stop_playlist(); fpp.req("/api/settings/LogLevel_ChannelOut", "PUT", "info")
-            m.ssh("sudo rm -f /home/fpp/media/sequences/perf.fseq /home/fpp/media/playlists/perf.json /home/fpp/media/config/co-other.json")
-        except Exception as e:
-            print("!! cleanup:", e)
-        print("end temperature: %s C (start %s C)\nstress finished; caller must restore the byte-exact config" % (temp_c(), t_start), flush=True)
+    print("end temperature: %s C (start %s C)\nstress finished" % (temp_c(), t_start), flush=True)
 
 
 if __name__ == "__main__":

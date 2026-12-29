@@ -50,7 +50,7 @@ else:
     s = s[:m0.start()] + block + s[m1.end():]
     print("  ui timings: patched (0-10)")
 
-# 1a) options 11-18: Custom timing + datasheet presets (inserted after the last existing option; idempotent)
+# 1a) options 11-21: Custom timing + datasheet presets (inserted after the last existing option; idempotent)
 NEWOPT = {
     11: "Custom timing (type the pulse times from the datasheet)",
     12: "TM1903 / TM1824 (RGBW) / TM1934 (RGB, 800 kHz)",
@@ -60,6 +60,9 @@ NEWOPT = {
     16: "TM1908 (RGB, current-set frame)",
     17: "LPD1886 (8-bit mode)",
     18: "LC8812 / LC8812B (RGB)",
+    19: "TM1804 / TM1809 low speed (400 kHz)",
+    20: "GW6205 (400 kHz)",
+    21: "GE8822 (RGB)",
 }
 for n, text in NEWOPT.items():
     if '<option value="%d"' % n in s:
@@ -73,13 +76,13 @@ for n, text in NEWOPT.items():
 
 # 1b) menu labels: name the extra chips each timing covers (idempotent: only rewrites a label that differs)
 LABELS = {
-    0: "Normal - WS2811/WS2812/WS2813/WS2815/WS2818, SK6812, GS8208, GS8608, SM16703, SK6813, CS8812, HC2912C, WS2813B-RGBW, UCS1903B/UCS2904, WS2816 (16-bit) and most 800 kHz chips",
+    0: "Normal - WS2811/WS2812/WS2813/WS2815/WS2818, SK6812, GS8208, GS8608, SM16703, SK6813, CS8812, HC2912C, WS2813B-RGBW, UCS1903B/UCS2904, WS2816 (16-bit), GS8206, APA109, TM1809/TM1812, UCS1904, SK6818, SM16704 and most 800 kHz chips",
     1: "Slow - ws281x variant (longer high time, 800 kHz)",
     2: "APA104 / APA106 / PL9823 / SK6822",
     3: "WS2811 400 kHz",
     4: "UCS1903 / UCS2903 400 kHz",
     5: "TM1803",
-    6: "TM1814 (RGBW, inverted)",
+    6: "TM1814 / TM1814A (RGBW, inverted)",
     7: "TM1829 (RGB, inverted)",
     8: "WS2805 (RGB + warm + cool white, 5 channels)",
     9: "TM1914 (RGB, inverted)",

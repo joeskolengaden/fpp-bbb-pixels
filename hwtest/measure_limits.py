@@ -10,7 +10,7 @@ pixels per port at any frame rate follows from  (interval - idle gap) / (bits_pe
   python3 measure_limits.py --case normal-grb --pixels 200,800
   python3 measure_limits.py --all --out results/limits.json
 """
-import argparse, copy, json, os, re, statistics, subprocess, sys, time
+import argparse, contextlib, copy, json, os, re, signal, statistics, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -31,6 +31,40 @@ def push(*names):
     subprocess.run([os.path.join(SCR, "bbgcp")] + [os.path.join(HERE, n) for n in names] + ["fpp@192.168.6.2:/tmp/"],
                    capture_output=True, text=True, check=True, timeout=60)
     ssh("chmod +x " + " ".join("/tmp/" + n for n in names))
+
+
+SAVE = "/home/fpp/fbp-saved"      # on the board's disk: a power cut in mid-test must not lose the originals
+KEPT = "config/co-bbbStrings.json config/co-other.json config/ci-universes.json config/plugin.pixelselect settings"
+
+
+def restore_board():
+    """put back byte for byte what board_state() saved; a no-op when nothing is saved"""
+    ssh("cd /home/fpp/media && if [ -f %s/complete ]; then for f in %s; do b=%s/$(basename $f); if [ -f $b ]; then cp -p $b $f; fi; done; "
+        "[ -f %s/co-other.json ] || rm -f /home/fpp/media/config/co-other.json; [ -f %s/ci-universes.json ] || rm -f /home/fpp/media/config/ci-universes.json; "
+        "rm -rf /home/fpp/fbp-saved; fi" % (SAVE, KEPT, SAVE, SAVE, SAVE))
+
+
+@contextlib.contextmanager
+def board_state(fpp):
+    """For tests that rewrite the board's settings. Saves the pixel, SPI and input configs, FPP settings and pixelselect's settings; pauses
+    pixelselect (a 48-port load drives its WL48 switch pins, so it would see presses and stop the test playlist) and turns on the frame
+    timing log. Everything is restored byte for byte on exit, also on SIGTERM; a run that was killed outright is restored by the next one."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: sys.exit(143))
+    restore_board()
+    ssh("cd /home/fpp/media && mkdir -p %s && for f in %s; do if [ -f $f ]; then cp -p $f %s/; fi; done && touch %s/complete" % (SAVE, KEPT, SAVE, SAVE))
+    try:
+        ssh("cd /home/fpp/media && [ -f config/plugin.pixelselect ] && sed -i 's/^enabled = .*/enabled = \"0\"/' config/plugin.pixelselect")
+        fpp.req("/api/settings/LogLevel_ChannelOut", "PUT", "debug")      # takes effect at the next fppd restart
+        yield
+    finally:
+        try:
+            fpp.testmode(False); fpp.stop_playlist()
+        except Exception:
+            pass
+        restore_board()
+        ssh("rm -f /home/fpp/media/sequences/perf.fseq /home/fpp/media/playlists/perf.json")
+        fpp.restart()
 
 
 def build_cfg(base, timing, order, pixels, ports=1):

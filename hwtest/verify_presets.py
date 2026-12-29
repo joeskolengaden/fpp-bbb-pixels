@@ -81,7 +81,7 @@ CASES = [
     ("ucs8904-16",  "UCS8904 16-bit RGBW",              0, "RGBW16",  False, "Normal/WS281x", [], [], None),
     ("sm16825e",    "SM16825E 16-bit RGBWC + trailer",  0, "RGBWC16", False, "Normal/WS281x", [], sm16825e_trailer(5), "SM16825E"),
     ("fw1906",      "FW1906 6ch (RGBCWX)",              0, "RGBCWX",  False, "Normal/WS281x", [], [], None),
-    # datasheet presets 12-18 (profile "-" = no analyzer profile exists for them; pulses are not checked by the ESP32 path)
+    # presets 12-21 (profile "-" = no analyzer profile exists for them; pulses are not checked by the ESP32 path)
     ("tm1903",      "TM1903 / TM1934 RGB (800 kHz)",   12, "RGB",     False, "-", [], [], None),
     ("tm1824",      "TM1824 RGBW",                     12, "RGBW",    False, "-", [], [], None),
     ("ucs2912",     "UCS2912 12-ch driver",            13, "RGB",     False, "-", [], [], None),
@@ -91,6 +91,9 @@ CASES = [
     ("tm1908",      "TM1908 RGB + 9-byte header",      16, "RGB",     False, "-", TM1908_PRE, [], None),
     ("lpd1886",     "LPD1886 8-bit",                   17, "RGB",     False, "-", [], [], None),
     ("lc8812",      "LC8812 / LC8812B (GRB)",          18, "GRB",     False, "-", [], [], None),
+    ("tm1804-low",  "TM1804 low speed (400 kHz)",      19, "RGB",     False, "-", [], [], None),
+    ("gw6205",      "GW6205 (400 kHz)",                20, "RGB",     False, "-", [], [], None),
+    ("ge8822",      "GE8822",                          21, "RGB",     False, "-", [], [], None),
 ]
 
 

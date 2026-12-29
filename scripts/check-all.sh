@@ -51,6 +51,23 @@ if [ -d "$SPI/src" ] && command -v c++ >/dev/null; then
   rm -rf "$T"
 else skip "SPIPixels source or a C++ compiler not found"; fi
 
+step "data path and smart receiver guard"
+if command -v c++ >/dev/null; then
+  T=$(mktemp -d)
+  # -iquote, not -I: on a case-insensitive disk -I. makes the VERSION file shadow the C++ <version> header
+  c++ -O2 -std=gnu++14 -iquote . test_prepdata.cpp -o "$T/prep" 2>"$T/err" && "$T/prep" >"$T/out" && ! grep -q FAILED "$T/out" && ok "prepData: 8-bit identical to stock, 16-bit matches the formula" || { bad "prepData test"; head -5 "$T/err" "$T/out" 2>/dev/null; }
+  rm -rf "$T"
+  J=$(pkg-config --variable=prefix jsoncpp 2>/dev/null || brew --prefix jsoncpp 2>/dev/null)
+  if [ -f "$J/include/json/json.h" ] || [ -f /usr/include/jsoncpp/json/json.h ]; then
+    T=$(mktemp -d)
+    c++ -std=gnu++17 -iquote . -I"$J/include" -I/usr/include/jsoncpp test_sanitize.cpp -L"$J/lib" -ljsoncpp -o "$T/san" 2>"$T/err" && "$T/san" >"$T/out" && ok "config sanitizer: valid settings unchanged, hostile ones contained" || { bad "config sanitizer test"; head -5 "$T/err"; grep FAIL "$T/out" 2>/dev/null; }
+    rm -rf "$T"
+  else skip "no jsoncpp (config sanitizer test)"; fi
+  [ ! -f SPIPixels/src/sanitize_config.inc ] || { cmp -s sanitize_config.inc SPIPixels/src/sanitize_config.inc && ok "SPIPixels carries the same config sanitizer" || bad "SPIPixels/src/sanitize_config.inc differs from sanitize_config.inc (copy it to the SPIPixels repo and re-bundle)"; }
+  FPP_SRC="$FPP_SRC" python3 tests/test_receiver_guard.py >/tmp/fbp_t4.out 2>&1; rc=$?
+  [ $rc = 0 ] && ok "smart receiver guard (11 cases)" || { [ $rc = 77 ] && skip "smart receiver guard: $(tail -1 /tmp/fbp_t4.out)" || { bad "smart receiver guard"; cat /tmp/fbp_t4.out; }; }
+else skip "no C++ compiler (data path and guard tests)"; fi
+
 step "installer safety"
 # After a successful rebuild the rollback (ERR) trap must be cleared: a harmless failing command later in the script once rolled a good install back.
 python3 - <<'PY' && ok "ERR trap is cleared right after the rebuild succeeds, before anything else can fail" || bad "install.sh: ERR trap not cleared after the rebuild"
@@ -72,19 +89,21 @@ python3 tests/test_doctor_rule.py >/tmp/fbp_t2.out 2>&1 && ok "output-thread bud
 step "patchers against stock FPP 5.4.1"
 if [ -n "$FPP_SRC" ] && [ -f "$FPP_SRC/src/channeloutput/BBB48String.cpp" ]; then
   W=$(mktemp -d); mkdir -p "$W/orig" "$W/work"
-  FILES="src/pru/FalconWS281x.asm src/channeloutput/BBB48String.cpp src/channeloutput/PixelString.cpp www/co-pixelStrings.php www/api/controllers/system.php www/fppjson.php"
+  FILES="src/pru/FalconWS281x.asm src/channeloutput/BBB48String.cpp src/channeloutput/PixelString.cpp src/channeloutput/channeloutput.cpp www/co-pixelStrings.php www/api/controllers/system.php www/fppjson.php"
   for f in $FILES; do mkdir -p "$W/work/$(dirname "$f")"; cp "$FPP_SRC/$f" "$W/work/$f"; done
   run() { python3 "$1" "$2" >"$W/log" 2>&1 || { bad "$1 aborted: $(tail -1 "$W/log")"; return 1; }; }
   run patch_asm.py "$W/work/src/pru/FalconWS281x.asm" && ok "patch_asm.py"
   run patch_bbb48string.py "$W/work/src/channeloutput/BBB48String.cpp" && ok "patch_bbb48string.py"
   run patch_pixelstring.py "$W/work/src/channeloutput/PixelString.cpp" && ok "patch_pixelstring.py"
   run patch_ui.py "$W/work/www/co-pixelStrings.php" && ok "patch_ui.py"
+  run patch_channeloutput.py "$W/work/src/channeloutput/channeloutput.cpp" && ok "patch_channeloutput.py"
   run patch_php_notices.py "$W/work/www/api/controllers/system.php" && ok "patch_php_notices.py (system.php)"
   run patch_php_notices.py "$W/work/www/fppjson.php" && ok "patch_php_notices.py (fppjson.php)"
   for f in $FILES; do cp "$W/work/$f" "$W/orig/$(echo "$f" | tr / _)"; done
   # second run must change nothing (idempotent) and must not abort
   run patch_asm.py "$W/work/src/pru/FalconWS281x.asm"; run patch_bbb48string.py "$W/work/src/channeloutput/BBB48String.cpp"
   run patch_pixelstring.py "$W/work/src/channeloutput/PixelString.cpp"; run patch_ui.py "$W/work/www/co-pixelStrings.php"
+  run patch_channeloutput.py "$W/work/src/channeloutput/channeloutput.cpp"
   for f in $FILES; do cmp -s "$W/work/$f" "$W/orig/$(echo "$f" | tr / _)" && ok "idempotent: $f" || bad "second run changed $f"; done
   # the stock files must have changed, and must carry every feature marker
   grep -q PIXELTYPE_CUSTOM "$W/work/src/pru/FalconWS281x.asm" && grep -q PIXELTYPE_APA104 "$W/work/src/pru/FalconWS281x.asm" && ok "PRU source has presets + Custom block" || bad "PRU markers"
@@ -100,7 +119,7 @@ PY
   grep -q fbpCustomDefines "$W/work/src/channeloutput/BBB48String.cpp" && grep -q fbpCfgInt "$W/work/src/channeloutput/BBB48String.cpp" && ok "driver has Custom timing + safe config reads" || bad "driver markers"
   grep -q 'preambleProfile == "tm1908"' "$W/work/src/channeloutput/PixelString.cpp" && ok "PixelString has TM1908 + current controls" || bad "PixelString markers"
   grep -q fbpCustT0 "$W/work/www/co-pixelStrings.php" && php -l "$W/work/www/co-pixelStrings.php" >/dev/null 2>&1 && ok "patched pixel-strings page lints" || bad "page markers / lint"
-  [ "$(grep -c 'value="1[1-8]"' "$W/work/www/co-pixelStrings.php")" -ge 8 ] && ok "page menu lists presets 11-18" || bad "page menu"
+  [ "$(grep -c 'value="\(1[1-9]\|2[01]\)"' "$W/work/www/co-pixelStrings.php")" -ge 11 ] && ok "page menu lists presets 11-21" || bad "page menu"
   rm -rf "$W"
 else skip "FPP_SRC not set (a stock FPP 5.4.1 checkout is needed)"; fi
 

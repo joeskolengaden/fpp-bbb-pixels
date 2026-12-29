@@ -29,7 +29,7 @@
         "systemChanges": [
             {
                 "kind": "core-settings",
-                "what": "patches FPP's BBB48String driver, PRU source, PixelString and pixel-strings page; rebuilds libfpp.so"
+                "what": "patches FPP's BBB48String driver, PRU source, PixelString, channel-output loader and pixel-strings page; rebuilds libfpp.so"
             },
             {
                 "kind": "core-settings",

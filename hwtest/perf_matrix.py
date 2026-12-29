@@ -54,13 +54,36 @@ def cfg_for(base, case, ports):
     return cfg, ch
 
 
+# the runs play a throw-away playlist named 'perf' (removed again by measure_limits.board_state)
+PLAYLIST = """python3 -c "import json;json.dump({'name':'perf','version':3,'repeat':0,'loopCount':0,'empty':False,'desc':'','random':0,'leadIn':[],'mainPlaylist':[{'type':'sequence','enabled':1,'playOnce':0,'sequenceName':'perf.fseq','duration':0}],'leadOut':[],'playlistInfo':{'total_duration':None,'total_items':1}},open('/home/fpp/media/playlists/perf.json','w'),indent=2)" """
+
+
+def start_playing(fpp, name="perf"):
+    """Start the test playlist and wait until fppd reports it playing. A start sent while fppd is still coming up after a restart is
+    silently lost, so it is sent again; without this check an idle fppd gets measured as a failed test point."""
+    for _ in range(4):
+        try:
+            fpp.req("/api/command/Start%%20Playlist/%s/true/false" % name)
+        except Exception:
+            pass
+        for _ in range(8):
+            time.sleep(1)
+            try:
+                if json.loads(fpp.req("/api/fppd/status", timeout=5)).get("status_name") == "playing":
+                    return True
+            except Exception:
+                pass
+    return False
+
+
 def run_point(fpp, ch_total, fps, secs=6):
     step = STEP[fps]
     frames = max(40, int(2000 / step))
     m.ssh("sudo rm -f /home/fpp/media/sequences/perf.fseq; python3 /tmp/mkfseq.py /home/fpp/media/sequences/perf.fseq %d %d %d" % (ch_total, frames, step), 300)
     fpp.stop_playlist(); time.sleep(1)
-    fpp.req("/api/command/Start%20Playlist/perf/true/false")
-    time.sleep(3.5)
+    if not start_playing(fpp):
+        return None
+    time.sleep(2.5)
     out = m.ssh("python3 /tmp/perfwin.py %d" % secs, 60)
     line = [l for l in out.splitlines() if l.startswith("{")]
     fpp.stop_playlist()
@@ -91,10 +114,8 @@ def main():
     if a.only:
         reps = [r for r in reps if r[0] in a.only.split(",")]
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    fpp.req("/api/settings/LogLevel_ChannelOut", "PUT", "debug")
-    # the run plays a throw-away playlist named 'perf' (removed again at the end)
-    m.ssh("""python3 -c "import json;json.dump({'name':'perf','version':3,'repeat':0,'loopCount':0,'empty':False,'desc':'','random':0,'leadIn':[],'mainPlaylist':[{'type':'sequence','enabled':1,'playOnce':0,'sequenceName':'perf.fseq','duration':0}],'leadOut':[],'playlistInfo':{'total_duration':None,'total_items':1}},open('/home/fpp/media/playlists/perf.json','w'),indent=2)" """)
-    try:
+    with m.board_state(fpp):
+        m.ssh(PLAYLIST)
         for key, grp in reps:
             case = case_by_key(key)
             for ports in [int(x) for x in a.ports.split(",")]:
@@ -111,13 +132,7 @@ def main():
                     print("%-12s ports=%-2d fps=%d cpu=%5s%% sys=%5s%% work avg/max=%s/%s ms late=%s achieved=%s" % (
                         key, ports, fps, mm.get("fppd_cpu_pct"), mm.get("sys_busy_pct"), mm.get("work_ms_avg"), mm.get("work_ms_max"),
                         mm.get("late_lines"), mm.get("achieved_fps")), flush=True)
-    finally:
-        try:
-            fpp.stop_playlist(); fpp.req("/api/settings/LogLevel_ChannelOut", "PUT", "info"); fpp.put_config(base); fpp.restart()
-            m.ssh("sudo rm -f /home/fpp/media/sequences/perf.fseq /home/fpp/media/playlists/perf.json")
-        except Exception as e:
-            print("!! restore failed:", e)
-        print("restored")
+    print("restored")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,22 @@
 # Changelog
 
-## 1.0.4 (unreleased)
-Limits panel and documentation only; no timing changed.
+## 1.0.4 (2026-12-29)
+**Not tried on real pixel chips:** everything below was checked on a BeagleBone Green with a WL48 cape (data bytes, pin signal, frame rate), with no pixels connected.
+
+No pulse timing of an existing preset changed.
+- Three new Pixel Timing presets, the single-wire chips FPP 10.x lists that 5.4 had no timing for: **19 TM1804 / TM1809 low speed** (700 / 1800 / 2500 ns, from the Titan Micro TM1804 datasheet), **20 GW6205** (750 / 1625 / 2375 ns) and **21 GE8822** (375 / 1000 / 1375 ns). 20 and 21 use FPP 10.x's values: no datasheet was found and none of the three has been tried on a real chip. The FastLED library treats GE8822 as 12-bit; this preset sends 8 bits, as FPP 10.x does.
+- Named as covered: GS8206, APA109, TM1812, UCS1904, SK6818, SM16704 (Normal) and TM1814A (TM1814 preset).
+- A bad value in the pixel string or SPI output settings no longer aborts fppd (also covers FPP's own reading of `type`, `enabled`, `startChannel` and `channelCount` for every channel output: a bad entry is skipped with a warning). A hand-edited or damaged file (text where a number belongs, a huge count, a number out of range) is replaced with safe defaults and FPP shows a warning; before, fppd crashed and restarted over and over until the file was repaired. Stock FPP 5.4.1 has the same unchecked reads. A port is limited to 32,000 bytes (about 10,600 RGB pixels).
+- An over-long cape, device or network-interface name in a channel output no longer overflows a buffer in FPP: the entry is skipped with a warning. FPP 5.4.1 copies these names into fixed-size buffers without checking (BeagleBone pixel and serial drivers, ColorLight and Linsn).
+- 16-bit colour orders (UCS8903, UCS8904, SM16825E, UCS7604 16-bit) now apply brightness and gamma at 16-bit precision instead of sending the 8-bit result twice. Output at 100% brightness and gamma 1.0 is unchanged. Upgrading an existing install picks this up.
+- Inverted timings (TM1814, TM1829, TM1914, Custom with Inverted) are refused when a smart receiver is configured: the board drives Normal timing and shows a warning, because inverting every output would also invert the receivers' own packets.
+- Checked against datasheets, no change needed: UCS1912 (250 / 1000 ns) and low-speed TM1803 (680 / 1360 ns). Documented that a TM1803 with its SET pin floating runs at double speed and needs Normal.
+- CONFIG.md no longer says chip current is fixed for TM1814 or SM16825E.
+- selftest.sh no longer reports PASSED when the frame preparation test fails (its exit status was lost in a pipe).
+- selftest.sh now reports FAIL when one of its test programs does not build (and SKIPPED when the compiler itself crashes), instead of passing without running it.
+- A failed install no longer claims FPP was put back to stock when it stopped at a check before changing anything (for example, not enough free space).
+- selftest.sh no longer skips the PRU compile test when it is started by the web server (which has a private /tmp).
+- The hardware tests work on a Plugin Manager install: the start-up guard no longer removes a running test's compiler shim, and pinduty picks intact frames around the median duration (one over-long sample used to reject every frame); stress_ics turns on the debug logging it needs (and says when nothing was measured) and measures only once the test playlist is really playing; it pauses an enabled pixelselect plugin, whose switch pins the 48-port load would drive.
 - Custom timing now says so when T0H is under 350 ns: this PRU loop cannot make a 0-bit shorter than about 220 ns, so the pulse comes out longer than typed (not an error, an amber note).
 - Preset 15 (TX1812 / TX1818 / LC8816E / GS8208B / SM16824E) carries the same caveat: its 0.3 us 0-bit has not been checked with a scope and may come out shorter than the datasheet figure.
 - README and CONFIG no longer present the pad-sampler pulse widths in 1.0.1 and 1.0.2 as measurements: the sampler reads in ~200 ns steps, so they are indicative. The idle level and bit period are what it proves.

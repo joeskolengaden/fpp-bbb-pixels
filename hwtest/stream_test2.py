@@ -118,34 +118,35 @@ def main():
         m.ssh("sudo sysctl -w net.core.rmem_default=%d net.core.rmem_max=%d" % (a.rmem, a.rmem * 2))
         print("socket receive buffer default/max: %d / %d bytes (was %s)" % (a.rmem, a.rmem * 2, "/".join(old_rmem)), flush=True)
     try:
-        for proto in a.protocols.split(","):
-            print("\n===== %s (%s mode) =====" % (proto, a.mode), flush=True)
-            for key in a.scen.split(","):
-                name, px, ch, fpss = scen[key]
-                if a.fps: fpss = [int(x) for x in a.fps.split(",")]
-                if a.mode == "mac": fpss = fpss[:3]
-                if px:
-                    cfg, _ = stress.build(base, 0, "GRB", px); fpp.put_config(cfg)
-                else:
-                    fpp.put_config(base)
-                st.set_universes(fpp, proto, ch); fpp.restart(); fpp.stop_playlist(); time.sleep(3)
-                for fps in fpss:
-                    r = fn(fpp, proto, ch, fps)
-                    if not r:
-                        print("%-26s %3d fps: no measurement" % (name, fps), flush=True); continue
-                    b = r["board"]
-                    extra = ("tx %6.0f pps" % r["tx_pps"]) if a.mode == "board" else ("mac delivered %5.1f%% = %5d pps" % (r["mac_delivered_pct"], r["mac_wire_pps"]))
-                    print("%-26s %3d fps %4d pkt/fr | %s | rx %6d pps loss %5.2f%% rcvbuf %-4d softnet %-4d | fppd cpu %5.1f%% sys %5.1f%% sender %s bridge %6d slow %d -> %s" % (
-                        name, fps, r["pkts_per_frame"], extra, r["rx_pps"], r["loss_pct"], b["udp_rcvbuf_drops"], b["softnet_drops"], b["fppd_cpu_pct"], b["sys_busy_pct"],
-                        ("%.0f%%" % (100 * r["sender"]["sender_cpu_s"] / r["sender"]["elapsed"])) if a.mode == "board" else "-", b["bridge_packets"], b["slow_warn"], "PASS" if r["ok"] else "FAIL"), flush=True)
-                    stress.rec(a.out, scenario=name, **{k: v for k, v in r.items() if k not in ()})
-                    if not r["ok"]:
-                        print("   (limit reached; skipping higher rates)", flush=True); break
+        with m.board_state(fpp):
+            for proto in a.protocols.split(","):
+                print("\n===== %s (%s mode) =====" % (proto, a.mode), flush=True)
+                for key in a.scen.split(","):
+                    name, px, ch, fpss = scen[key]
+                    if a.fps: fpss = [int(x) for x in a.fps.split(",")]
+                    if a.mode == "mac": fpss = fpss[:3]
+                    if px:
+                        cfg, _ = stress.build(base, 0, "GRB", px); fpp.put_config(cfg)
+                    else:
+                        fpp.put_config(base)
+                    st.set_universes(fpp, proto, ch); fpp.restart(); fpp.stop_playlist(); time.sleep(3)
+                    for fps in fpss:
+                        r = fn(fpp, proto, ch, fps)
+                        if not r:
+                            print("%-26s %3d fps: no measurement" % (name, fps), flush=True); continue
+                        b = r["board"]
+                        extra = ("tx %6.0f pps" % r["tx_pps"]) if a.mode == "board" else ("mac delivered %5.1f%% = %5d pps" % (r["mac_delivered_pct"], r["mac_wire_pps"]))
+                        print("%-26s %3d fps %4d pkt/fr | %s | rx %6d pps loss %5.2f%% rcvbuf %-4d softnet %-4d | fppd cpu %5.1f%% sys %5.1f%% sender %s bridge %6d slow %d -> %s" % (
+                            name, fps, r["pkts_per_frame"], extra, r["rx_pps"], r["loss_pct"], b["udp_rcvbuf_drops"], b["softnet_drops"], b["fppd_cpu_pct"], b["sys_busy_pct"],
+                            ("%.0f%%" % (100 * r["sender"]["sender_cpu_s"] / r["sender"]["elapsed"])) if a.mode == "board" else "-", b["bridge_packets"], b["slow_warn"], "PASS" if r["ok"] else "FAIL"), flush=True)
+                        stress.rec(a.out, scenario=name, **{k: v for k, v in r.items() if k not in ()})
+                        if not r["ok"]:
+                            print("   (limit reached; skipping higher rates)", flush=True); break
     finally:
         if old_rmem:
             m.ssh("sudo sysctl -w net.core.rmem_default=%s net.core.rmem_max=%s" % tuple(old_rmem))
         m.ssh("rm -f /tmp/frames_*.bin")
-        print("\nfinished; caller restores ci-universes.json and the pixel config byte-exact", flush=True)
+        print("\nfinished", flush=True)
 
 
 if __name__ == "__main__":

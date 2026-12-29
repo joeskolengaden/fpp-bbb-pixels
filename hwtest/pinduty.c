@@ -20,6 +20,7 @@
 #include <unistd.h>
 #include <sys/resource.h>
 
+static int cmpd(const void* a, const void* b) { double x = *(const double*)a, y = *(const double*)b; return x < y ? -1 : x > y; }
 static inline uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
 
 int main(int argc, char** argv) {
@@ -72,9 +73,12 @@ int main(int argc, char** argv) {
         if (now_ns() > end) break;
     }
     (void)sink;
-    double best = 0; long good = 0;
-    for (long i = 0; i < nd; i++) if (dur[i] > best) best = dur[i];
-    double sum = 0; for (long i = 0; i < nd; i++) if (dur[i] > 0.97 * best) { sum += dur[i]; good++; }
+    // Intact frames are the ones close to the MEDIAN duration. (The longest one is a poor reference: when the sampler is preempted at the end of a
+    // frame that frame reads long, and then every real frame fails a "within 3% of the longest" test. A preempted start reads short.)
+    qsort(dur, nd, sizeof(double), cmpd);
+    double med = nd ? dur[nd / 2] : 0;
+    double sum = 0; long good = 0; for (long i = 0; i < nd; i++) if (dur[i] > 0.97 * med && dur[i] < 1.03 * med) { sum += dur[i]; good++; }
+    if (nd) printf("frame_spread_us min=%.0f p25=%.0f median=%.0f p75=%.0f max=%.0f\n", dur[0] / 1000, dur[nd / 4] / 1000, med / 1000, dur[nd * 3 / 4] / 1000, dur[nd - 1] / 1000);
     printf("frame_dur_us=%.2f intact=%ld of %ld\n", good ? sum / good / 1000.0 : 0.0, good, nd);
     printf("duty hi=%ld lo=%ld frac=%.4f interval_ns=%.0f samples=%ld frames=%ld idle=%d\n", hi, lo, (double)hi / (double)(hi + lo > 0 ? hi + lo : 1),
            interval, samples, frames, idleHi > idleLo ? 1 : 0);

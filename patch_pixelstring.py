@@ -383,8 +383,7 @@ else:
     // CHANNEL (5 channels): g=5 below is a deliberately conservative
     // ~58mA/channel (~290mA/pixel total), not the mid-scale ~155mA a naive
     // "middle of the range" pick would give. If your modules are rated
-    // higher, raise g here and rebuild -- there is no UI field for this yet
-    // (same limitation as TM1814's fixed-max current, see CONFIG.md).
+    // higher, set "Chip current" on the pixel-strings page (Part D below).
     bool sawSm16825e = false;
     for (auto& vsScan : m_virtualStrings) {
         if (vsScan.whiteOffset == 105) {

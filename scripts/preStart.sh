@@ -2,15 +2,17 @@
 # fpp-bbb-pixels start-up guard. FPP runs every plugin's scripts/preStart.sh as root before each fppd start. It never blocks
 # the start (always exits 0) and changes nothing except our own leftovers; it only makes a half-applied state visible, because
 # the dangerous case is silent: after an FPP upgrade/restore puts a stock BBB48String library back, a saved "Pixel Timing" of
-# 11-18 (Custom / datasheet presets) is read by the stock driver as plain "Slow" timing and the pixels show wrong colours.
+# 11-21 (Custom / datasheet presets) is read by the stock driver as plain "Slow" timing and the pixels show wrong colours.
 #   - checks the compiled library, the PRU source and the UI page for our patches
 #   - warns in fppd.log (and writes a flag file the plugin page shows) when the saved config needs a patch that is missing
-#   - removes a test-harness compiler shim if one was left behind (hwtest/live_*.py/sh)
-# Paths can be overridden for testing: FBP_SRC FBP_WWW FBP_CFG FBP_LOG FBP_FLAG
+#   - removes a test-harness compiler shim if one was left behind (hwtest/live_*.py/sh), but not while such a test is running: the test
+#     restarts fppd (which runs this script) and needs its shim to survive that. It says so with a marker file (ignored once 2 hours old).
+# Paths can be overridden for testing: FBP_SRC FBP_WWW FBP_CFG FBP_LOG FBP_FLAG FBP_TESTMARK
 SRC="${FBP_SRC:-/opt/fpp/src}"; WWW="${FBP_WWW:-/opt/fpp/www}"
 CFG="${FBP_CFG:-/home/fpp/media/config/co-bbbStrings.json}"
 LOG="${FBP_LOG:-/home/fpp/media/logs/fppd.log}"
 FLAG="${FBP_FLAG:-/home/fpp/media/config/fbp-needs-reapply}"
+TESTMARK="${FBP_TESTMARK:-/tmp/fbp-test-running}"
 say() { echo "[fpp-bbb-pixels] $*"; [ -w "$(dirname "$LOG")" ] && echo "$(date '+%F %T') [fpp-bbb-pixels] $*" >> "$LOG" 2>/dev/null; }
 
 # nothing to guard on a board without the BBB driver (Raspberry Pi: only the SPIPixels plugin applies)
@@ -18,11 +20,11 @@ say() { echo "[fpp-bbb-pixels] $*"; [ -w "$(dirname "$LOG")" ] && echo "$(date '
 
 # a leftover compiler shim from an interrupted test run: restore the stock compile script
 SCR="$SRC/pru/compileWS2811x.sh"
-if [ -f "$SCR.orig" ] && grep -q "ARGS" "$SCR" 2>/dev/null && grep -q "preset_test_args\|custom_args" "$SCR" 2>/dev/null; then
+if [ -f "$SCR.orig" ] && grep -q "echo ARGS" "$SCR" 2>/dev/null && [ -z "$(find "$TESTMARK" -mmin -120 2>/dev/null)" ]; then
   cp -f "$SCR.orig" "$SCR" && say "restored the stock PRU compile script (a test shim was left behind)"
 fi
 
-base=""; r2=""        # base = presets 2-10 / UI limits (round 1), r2 = Custom + datasheet presets 11-18 (round 2)
+base=""; r2=""        # base = presets 2-10 / UI limits (round 1), r2 = Custom + datasheet presets 11-21 (round 2)
 grep -q "PIXELTYPE_APA104" "$SRC/pru/FalconWS281x.asm" 2>/dev/null || base="$base pru-timing-source"
 grep -q "PIXELTYPE_CUSTOM" "$SRC/pru/FalconWS281x.asm" 2>/dev/null || r2="$r2 pru-timing-source"
 if [ -f "$SRC/libfpp-co-BBB48String.so" ]; then

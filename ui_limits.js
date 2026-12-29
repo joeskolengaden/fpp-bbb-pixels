@@ -4,7 +4,8 @@
 // Numbers are measured on a BeagleBone Green (bit periods include the ~110 ns the PRU adds); keep in sync with BBB48String.cpp.
 var fbpBitNs  = [1260, 1331, 1726, 2518, 2518, 2074, 1258, 1256, 1102, 1256, 1260];   // presets 0-10, measured
 var fbpResetUs = [300, 300, 50, 50, 50, 50, 200, 200, 300, 200, 300];
-function fbpBit(pt) { return pt === 11 ? Math.min(4000, Math.max(1000, parseInt($('#fbpCustPer').val()) || 1250)) : (pt === 12 ? 1300 : (pt > 11 ? 1250 : fbpBitNs[pt])); }   // 11 = the period you type, 12 = 1300 ns, 13-18 = 1250 ns
+function fbpBit(pt) { return pt === 11 ? Math.min(4000, Math.max(1000, parseInt($('#fbpCustPer').val()) || 1250)) : (pt > 11 ? (fbpPresetNs[pt] || 1250) : fbpBitNs[pt]); }   // 11 = the period you type; presets are 1250 ns unless listed
+var fbpPresetNs = {12: 1300, 19: 2500, 20: 2375, 21: 1375};
 function fbpReset(pt) { return pt > 10 ? 300 : fbpResetUs[pt]; }
 var fbpPreamble = {6: 8, 9: 6, 10: 15, 16: 9};                 // setup bytes sent at the start of every port
 var fbpStepMs = {20: 50, 25: 40, 30: 33, 40: 25};      // FPP step time for each frame rate
@@ -17,7 +18,7 @@ var fbpPresets = [
     {name: 'APA104 / APA106 / PL9823 / SK6822', chips: 'The slower 1.7 microsecond-per-bit pixels.', rows: [[3, 'RGB pixels (3 bytes)']], note: ''},
     {name: 'WS2811 400 kHz', chips: 'Old low-speed WS2811. About half the speed of a WS2812.', rows: [[3, 'RGB pixels (3 bytes)']], note: ''},
     {name: 'UCS1903 400 kHz', chips: 'Old low-speed UCS1903/UCS2903. About half the speed of a WS2812.', rows: [[3, 'RGB pixels (3 bytes)']], note: ''},
-    {name: 'TM1803', chips: 'TM1803 pixels (2 microseconds per bit).', rows: [[3, 'RGB pixels (3 bytes)']], note: ''},
+    {name: 'TM1803', chips: 'TM1803 pixels (2 microseconds per bit).', rows: [[3, 'RGB pixels (3 bytes)']], note: 'For a TM1803 with its SET pin tied to VDD (low speed). With SET left floating the chip runs at double speed: use Normal.'},
     {name: 'TM1814 (inverted)', chips: 'TM1814 RGBW pixels. Use colour order WRGB.', rows: [[4, 'WRGB pixels (4 bytes)']],
      note: 'Sends an 8-byte setup frame (maximum current) at the start of EVERY port, so all ports on this board must be TM1814.'},
     {name: 'TM1829 (inverted)', chips: 'TM1829 RGB pixels.', rows: [[3, 'RGB pixels (3 bytes)']], note: ''},
@@ -37,7 +38,10 @@ var fbpPresets = [
     {name: 'TM1908', chips: 'TM1908 RGB pixels (Titan Micro).', rows: [[3, 'RGB pixels (3 bytes)']],
      note: 'Sends a 9-byte setup frame (auto-switch mode and current) at the start of EVERY port, so all ports on this board must be TM1908. Chip current is adjustable (2-25 mA).'},
     {name: 'LPD1886 (8-bit)', chips: 'LPD1886 in 8-bit mode (leave its GM pin floating). The 12-bit mode cannot be driven.', rows: [[3, 'RGB pixels (3 bytes)']], note: ''},
-    {name: 'LC8812 / LC8812B', chips: 'LC8812 and LC8812B RGB pixels (order GRB). One timing that is inside both datasheet versions.', rows: [[3, 'RGB pixels (3 bytes)']], note: ''}
+    {name: 'LC8812 / LC8812B', chips: 'LC8812 and LC8812B RGB pixels (order GRB). One timing that is inside both datasheet versions.', rows: [[3, 'RGB pixels (3 bytes)']], note: ''},
+    {name: 'TM1804 / TM1809 low speed', chips: 'TM1804 pixels with the SET pin tied to VDD (400 kHz). With SET left floating they run at 800 kHz: try Normal.', rows: [[3, 'RGB pixels (3 bytes)']], note: 'Timing from the Titan Micro TM1804 datasheet. Slow TM1809 parts are usually grouped with it; no TM1809 datasheet was checked.'},
+    {name: 'GW6205 (400 kHz)', chips: 'GW6205 pixels.', rows: [[3, 'RGB pixels (3 bytes)']], note: 'Timing as used by FPP 10. No datasheet was found and it has not been tried on a real chip.'},
+    {name: 'GE8822', chips: 'GE8822 pixels, driven as 8 bits per channel.', rows: [[3, 'RGB pixels (3 bytes)']], note: 'Timing and 8-bit format as used by FPP 10. No datasheet was found, and the FastLED library treats this chip as 12-bit: if colours are wrong, this board cannot drive it.'}
 ];
 
 function fbpBytesPerPixel(order) {

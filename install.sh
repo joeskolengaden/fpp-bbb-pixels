@@ -26,6 +26,7 @@ SRC=/opt/fpp/src
 ASM=$SRC/pru/FalconWS281x.asm
 CPP=$SRC/channeloutput/BBB48String.cpp
 PS=$SRC/channeloutput/PixelString.cpp
+CO=$SRC/channeloutput/channeloutput.cpp
 PHP=/opt/fpp/www/co-pixelStrings.php
 APIPHP="/opt/fpp/www/api/controllers/system.php /opt/fpp/www/fppjson.php"   # get the PHP-notice guard (optional)
 LIBDIR=/usr/local/lib
@@ -76,7 +77,7 @@ fi
 # Swap sized to what is actually free, leaving ~350MB for objects/.so/backups.
 if [ "$AVAIL_MB" -ge "$COMFORT_MB" ]; then SWAP_MB=1024; else SWAP_MB=$(( AVAIL_MB - 350 )); fi
 [ "$SWAP_MB" -ge 512 ] || die "only ${AVAIL_MB}MB free on / - need >=862MB (512MB swap + ~350MB build headroom). Free some space first."
-for f in "$ASM" "$CPP" "$PS" "$PHP"; do [ -f "$f" ] || die "missing $f"; done
+for f in "$ASM" "$CPP" "$PS" "$CO" "$PHP"; do [ -f "$f" ] || die "missing $f"; done
 VER=$(cat /etc/fpp/rfs_version 2>/dev/null || echo unknown); echo "FPP: $VER  |  $MODEL  |  ${AVAIL_MB}MB free  |  swap plan: ${SWAP_MB}MB"
 # An offline board with no RTC boots with a stale clock (a fresh FPP image says 2019, its prebuilt
 # objects are 2021). Then freshly patched sources look OLDER than their .o files and plain `make -n`
@@ -88,10 +89,11 @@ case "$VER" in *v5.*) : ;; *) echo "  WARN: single-wire patchers target FPP 5.x;
 # ---- 0b. ALL-OR-NOTHING gate: dry-run every patcher on copies ------------
 say "validating patch anchors (dry-run on copies)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-cp "$ASM" "$T/a"; cp "$CPP" "$T/c"; cp "$PS" "$T/p"; cp "$PHP" "$T/u"
+cp "$ASM" "$T/a"; cp "$CPP" "$T/c"; cp "$PS" "$T/p"; cp "$CO" "$T/o"; cp "$PHP" "$T/u"
 py "$HERE/patch_asm.py"         "$T/a" >/dev/null || die "asm anchors don't match this FPP version - aborting (no changes made)"
 py "$HERE/patch_bbb48string.py" "$T/c" >/dev/null || die "BBB48String anchors don't match - aborting"
 py "$HERE/patch_pixelstring.py" "$T/p" >/dev/null || die "PixelString anchors don't match - aborting"
+py "$HERE/patch_channeloutput.py" "$T/o" >/dev/null || die "channeloutput anchors don't match - aborting"
 py "$HERE/patch_ui.py"          "$T/u" >/dev/null || die "co-pixelStrings.php anchors don't match - aborting"
 php -l "$T/u" >/dev/null || die "patched PHP fails lint - aborting"
 for f in $APIPHP; do
@@ -120,13 +122,14 @@ syntax_check(){ # syntax_check <target.so> <rel/path/File.cpp> <patched copy>
 if [ "${FBP_SKIP_SYNTAX:-0}" != 1 ]; then
   syntax_check libfpp-co-BBB48String.so channeloutput/BBB48String.cpp "$T/c"
   syntax_check libfpp.so channeloutput/PixelString.cpp "$T/p"
+  syntax_check libfpp.so channeloutput/channeloutput.cpp "$T/o"
 fi
 echo "  all anchors OK - safe to apply"
 if [ "$CHECK_ONLY" = 1 ]; then say "check only - nothing was changed"; exit 0; fi
 
 # ---- 1. backup -----------------------------------------------------------
 say "backup (*.orig)"
-for f in "$ASM" "$CPP" "$PS" "$PHP" $APIPHP "$SRC/libfpp.so" "$SRC/libfpp-co-BBB48String.so"; do
+for f in "$ASM" "$CPP" "$PS" "$CO" "$PHP" $APIPHP "$SRC/libfpp.so" "$SRC/libfpp-co-BBB48String.so"; do
   [ -f "$f" ] || continue
   cp -n "$f" "$f.orig" 2>/dev/null && echo "  $f" || true
 done
@@ -134,7 +137,7 @@ done
 # ---- 2. apply patches ----------------------------------------------------
 say "patch"
 py "$HERE/patch_asm.py" "$ASM"; py "$HERE/patch_bbb48string.py" "$CPP"
-py "$HERE/patch_pixelstring.py" "$PS"; py "$HERE/patch_ui.py" "$PHP"
+py "$HERE/patch_pixelstring.py" "$PS"; py "$HERE/patch_ui.py" "$PHP"; py "$HERE/patch_channeloutput.py" "$CO"
 for f in $APIPHP; do [ -f "$f" ] && py "$HERE/patch_php_notices.py" "$f"; done
 
 # ---- 3. rebuild (with auto-rollback on failure) --------------------------
@@ -152,7 +155,7 @@ rollback(){
   set +e   # every restore step must run, whatever fails
   echo "!! build failed - rolling back to stock" >&2
   rm -f /home/fpp/media/config/fbp-version
-  for f in "$SRC/libfpp.so" "$SRC/libfpp-co-BBB48String.so" "$ASM" "$CPP" "$PS" "$PHP"; do
+  for f in "$SRC/libfpp.so" "$SRC/libfpp-co-BBB48String.so" "$ASM" "$CPP" "$PS" "$CO" "$PHP"; do
     [ -f "$f.orig" ] && cp -f "$f.orig" "$f"; done
   systemctl start fppd 2>/dev/null || true
   teardown_swap
@@ -186,6 +189,7 @@ link_so(){ # link_so <target.so> <rel/path/File.o>  - link only (a full make wou
   if cmp -s "$tgt" "$tgt.orig"; then echo "  ERROR: $tgt is byte-identical to stock - the rebuild changed nothing" >&2; return 1; fi
   echo "  linked $tgt ($(stat -c %s "$tgt") bytes)"; }
 build_obj libfpp.so channeloutput/PixelString.cpp
+build_obj libfpp.so channeloutput/channeloutput.cpp
 build_obj libfpp-co-BBB48String.so channeloutput/BBB48String.cpp
 link_so libfpp.so channeloutput/PixelString.o
 link_so libfpp-co-BBB48String.so channeloutput/BBB48String.o
@@ -220,5 +224,5 @@ chown fpp:fpp /home/fpp/media/config/fbp-version 2>/dev/null || true
 echo "  fpp-bbb-pixels $VER_FBP ($COMMIT_FBP) recorded in /home/fpp/media/config/fbp-version"
 if [ "$RUN_TEST" = 1 ]; then say "self-test"; bash "$HERE/selftest.sh" || echo "  (self-test reported issues - see above)"; fi
 say "done"
-echo "Pixel-strings page -> Pixel Timing lists 0-18 (incl. Custom timing); colour orders incl RGBW/RGBWC/RGBWCX/RGBW16/RGBWC16."
+echo "Pixel-strings page -> Pixel Timing lists 0-21 (incl. Custom timing); colour orders incl RGBW/RGBWC/RGBWCX/RGBW16/RGBWC16."
 echo "See CONFIG.md for per-chip setup (esp. TM1814/TM1914/UCS7604 preambles, SM16825E current)."

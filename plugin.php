@@ -39,7 +39,7 @@ FPP's pixel-string page, and installs the SPIPixels library for clocked chips (A
 <div class="alert alert-warning"><b>Installer running.</b> fppd is stopped while it builds. Reload in a minute or two.</div>
 <?php } elseif ($flag !== '') { ?>
 <div class="alert alert-danger"><b>Patches missing:</b> <?php echo htmlspecialchars($flag); ?> &mdash; an FPP upgrade or restore put stock files back.
-Pixel timings 2-18 and the new colour orders will not work correctly until you re-apply.</div>
+Pixel timings 2-21 and the new colour orders will not work correctly until you re-apply.</div>
 <?php } else { ?>
 <div class="alert alert-success">All patches are in place.</div>
 <?php } ?>

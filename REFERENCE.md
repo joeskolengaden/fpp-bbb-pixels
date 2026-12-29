@@ -49,7 +49,7 @@ From xLights `__equivalentPixels` + Falcon protocol table + WLED:
 
 | Group | Members | Timing | Ch | On our system |
 |---|---|---|---|---|
-| **ws2811-equivalent** (the big one) | ws2811/12/13/**2815**, apa104, apa106, gs8208, sk6812, sk6813, sk6822, sm16703, tm1803, tm1804, tm1809, ucs1903, ucs2903, +~20 | 800k | 3 | **Normal** (our APA104/TM1803/UCS1903 presets are optional datasheet-tighter refinements — even Falcon doesn't separate them) |
+| **ws2811-equivalent** (the big one) | ws2811/12/13/**2815**, apa104, apa106, gs8208, sk6812, sk6813, sk6822, sm16703, tm1803, tm1804, tm1809, ucs1903, ucs2903, +~20 | 800k | 3 | **Normal** (our APA104 preset is an optional datasheet-tighter refinement. TM1803 with SET to VDD, TM1804 / TM1809 in low speed and 400 kHz UCS1903 are the exceptions: they need their own preset) |
 | **RGBW 4-ch** | sk6812rgbw, sk6818, sm16704, ws2814, ucs2904, apa109 | 800k | 4 | Normal + 4-char order (`GRBW`…) |
 | **RGBW-inverted** | **tm1814**, tm1814a (alias) | ~800k inverted | 4 | **TM1814** preset (`WRGB`) |
 | **inverted, no white** | **tm1914**\*\*, tm1829 | ~800k inverted | 3 | **TM1914** / **TM1829** presets — xLights lumps tm1914 into ws2811-equivalent, which is wrong (it's inverted with its own preamble); tm1829 xLights already lists as its own group |

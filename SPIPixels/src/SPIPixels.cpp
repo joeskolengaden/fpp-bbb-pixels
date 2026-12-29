@@ -59,6 +59,11 @@ using FPPOutputBase = ChannelOutputBase;
 #include "channeloutput/PixelString.h"
 
 #include "SPIChipFormat.h"
+#include <cmath>
+#include <cstdlib>
+#include <string>
+#define FBP_MAX_PORT_BYTES 96000 // SPI clocks far faster than single-wire: allow 32,000 RGB pixels per port
+#include "sanitize_config.inc"
 
 // Number of pixel-data channels on a PixelString. FPP 5.4-9.x keeps it in m_outputChannels; FPP 10.x replaced that with m_outputBytes, which also
 // counts the protocol preamble and the bytes per channel (16-bit protocols), so derive it there. Overload resolution picks whichever member exists.
@@ -106,6 +111,16 @@ public:
 
     int Init(Json::Value config) override {
         LogDebug(VB_CHANNELOUT, "SPIPixelsOutput::Init()\n");
+
+        // a bad value in co-other.json gets a safe default instead of aborting fppd
+        int bad = fbpSanitizeConfig(config);
+        for (int i = 0; i < (int)config["outputs"].size(); i++) {
+            fbpFixInt(config["outputs"][i], "spiSpeed", 0, 100000000, 0, bad); // 0 = the chip's default clock
+            fbpFixText(config["outputs"][i], "protocol", "", bad);
+            fbpFixText(config["outputs"][i], "device", "", bad);
+        }
+        if (bad)
+            LogWarn(VB_CHANNELOUT, "SPIPixels: %d invalid value(s) in the config were replaced with defaults\n", bad);
 
         for (int i = 0; i < (int)config["outputs"].size(); i++) {
             Json::Value s = config["outputs"][i];

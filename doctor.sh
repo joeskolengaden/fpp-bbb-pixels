@@ -25,8 +25,9 @@ grep -q "frame budget" "$C" 2>/dev/null && ok "frame-budget log line" || warn "n
 grep -q "preambleProfile" "$P" 2>/dev/null || grep -q "addDecorationBytes" "$P" 2>/dev/null && ok "PixelString: 5/6-ch, 16-bit, preambles/trailers" || bad "PixelString is not patched"
 grep -q "chipCurrent" "$P" 2>/dev/null && ok "chip current (TM1814/UCS7604/SM16825E) and TM1914 mode controls" || warn "chip current / TM1914 mode controls missing (re-run install.sh)"
 grep -q "channelRanges'\]\s*??\s*null\|channelRanges'\] ?? null" /opt/fpp/www/api/controllers/system.php 2>/dev/null && ok "PHP notice guard (no log flooding on a USB-only board)" || warn "PHP 'Undefined index' notice flood not patched (re-run install.sh)"
-grep -q "PIXELTYPE_CUSTOM" "$A" 2>/dev/null && ok "Custom timing + datasheet presets 11-18 (PRU)" || warn "Custom timing / presets 11-18 missing in the PRU source (re-run install.sh)"
-grep -q "fbpCustT0" "$U" 2>/dev/null && ok "UI: Custom timing boxes + presets 11-18" || warn "UI lacks Custom timing / presets 11-18 (re-run install.sh)"
+grep -q "PIXELTYPE_CUSTOM" "$A" 2>/dev/null && ok "Custom timing + datasheet presets 11-21 (PRU)" || warn "Custom timing / presets 11-21 missing in the PRU source (re-run install.sh)"
+grep -q "bad entry guard" "$SRC/channeloutput/channeloutput.cpp" 2>/dev/null && ok "bad output entries are skipped, not fatal" || warn "no bad-entry guard in channeloutput.cpp (re-run install.sh)"
+grep -q "fbpCustT0" "$U" 2>/dev/null && ok "UI: Custom timing boxes + presets 11-21" || warn "UI lacks Custom timing / presets 11-21 (re-run install.sh)"
 [ -f /home/fpp/media/config/fbp-needs-reapply ] && warn "start-up guard flagged missing patches:$(cat /home/fpp/media/config/fbp-needs-reapply) (an FPP upgrade replaced files? re-run install.sh)"
 grep -q "fbpUpdateBudget" "$U" 2>/dev/null && ok "UI: live frame-budget readout" || warn "UI frame-budget readout missing (re-run install.sh)"
 
@@ -47,38 +48,54 @@ python3 - "$CFG" <<'PY'
 import json, sys
 BIT = [1260, 1331, 1726, 2518, 2518, 2074, 1258, 1256, 1102, 1256, 1260]       # ns per bit incl. ~110 ns PRU overhead (measured)
 NAMES = ["Normal", "Slow", "APA104", "WS2811-400", "UCS1903-400", "TM1803", "TM1814", "TM1829", "WS2805", "TM1914", "UCS7604",
-         "Custom", "TM1903/TM1824/TM1934", "UCS2912", "UCS1912", "TX1812/LC8816E/GS8208B", "TM1908", "LPD1886-8bit", "LC8812"]
+         "Custom", "TM1903/TM1824/TM1934", "UCS2912", "UCS1912", "TX1812/LC8816E/GS8208B", "TM1908", "LPD1886-8bit", "LC8812", "TM1804-low", "GW6205", "GE8822"]
 PRE = {6: 8, 9: 6, 10: 15, 16: 9}
-RESET = [300, 300, 50, 50, 50, 50, 200, 200, 300, 200, 300] + [300] * 8
+RESET = [300, 300, 50, 50, 50, 50, 200, 200, 300, 200, 300] + [300] * 11
+# a damaged or hand-edited file must be reported, never crash the check
 def num(d, k, dflt):
+    try: v = float(d.get(k))
+    except (TypeError, ValueError, OverflowError): return dflt
+    return int(v) if -1e9 < v < 1e9 else dflt
+def dicts(x): return [i for i in x if isinstance(i, dict)] if isinstance(x, list) else []
+def text(d, k, dflt):
     v = d.get(k)
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else dflt
-PRESET_TIMING = {12: (360, 720, 1300), 13: (400, 800, 1250), 14: (250, 1000, 1250), 15: (300, 900, 1250), 16: (240, 480, 1250), 17: (200, 600, 1250), 18: (300, 750, 1250)}
+    return v if isinstance(v, str) and v else dflt
+def load(p):
+    try:
+        with open(p) as f: d = json.load(f)
+    except (IOError, OSError): return {}
+    except Exception: d = None
+    return d if isinstance(d, dict) else None
+PRESET_TIMING = {12: (360, 720, 1300), 13: (400, 800, 1250), 14: (250, 1000, 1250), 15: (300, 900, 1250), 16: (240, 480, 1250), 17: (200, 600, 1250), 18: (300, 750, 1250), 19: (700, 1800, 2500), 20: (750, 1625, 2375), 21: (375, 1000, 1375)}
 def period(co, pt):          # bit period on the wire, mirrors BBB48String.cpp (datasheet period, clamped, minus the 110 ns the PRU adds back)
     if pt <= 10: return BIT[pt]
     t0, t1, per = (num(co, "customT0", 350), num(co, "customT1", 700), num(co, "customPeriod", 1250)) if pt == 11 else PRESET_TIMING[pt]
     t0 = min(max(t0 - 50, 200), 3000); t1 = min(max(t1 - 50, t0 + 50), 3500)
     return min(max(per - 110, t1 + 100), 4000) + 110
 def bpp(o):
-    o = o or "RGB"; s = o.endswith("16"); n = len(o) - (2 if s else 0); return n * 2 if s else n
-d = json.load(open(sys.argv[1]))
-if any(str(v.get("description", "")).startswith("hwtest") for co in d.get("channelOutputs", []) for o in co.get("outputs", []) for v in (o.get("virtualStrings") or [])):
+    s = o.endswith("16"); n = len(o) - (2 if s else 0); return n * 2 if s else n
+d = load(sys.argv[1])
+if d is None:
+    print("  WARN  %s is damaged (not a JSON object): re-save the Pixel Strings page" % sys.argv[1]); d = {}
+if any(str(v.get("description", "")).startswith("hwtest") for co in dicts(d.get("channelOutputs")) for o in dicts(co.get("outputs")) for v in dicts(o.get("virtualStrings"))):
     print("  WARN  this looks like a TEST configuration left by hwtest (strings named 'hwtest*') - restore your real layout")
-for co in d.get("channelOutputs", []):
+for co in dicts(d.get("channelOutputs")):
     if co.get("type") != "BBB48String": continue
-    pt = min(max(int(co.get("pixelTiming", 0)), 0), 18)
+    pt = num(co, "pixelTiming", 0)
+    if not 0 <= pt <= 21: print("  WARN  Pixel Timing %s is not a known preset: the driver uses Normal" % pt); pt = 0
     BITP = period(co, pt)
     ports = []
-    for o in co.get("outputs", []):
+    for o in dicts(co.get("outputs")):
         b = 0; px = 0
         for key in ("virtualStrings", "virtualStringsB", "virtualStringsC", "virtualStringsD"):
-            for v in o.get(key, []) or []:
-                n = int(v.get("pixelCount", 0)) + int(v.get("nullNodes", 0)) + int(v.get("endNulls", 0))
-                if n: b += n * bpp(v.get("colorOrder")); px += int(v.get("pixelCount", 0))
+            for v in dicts(o.get(key)):
+                n = max(0, num(v, "pixelCount", 0)) + max(0, num(v, "nullNodes", 0)) + max(0, num(v, "endNulls", 0))
+                if n: b += n * bpp(text(v, "colorOrder", "RGB")); px += max(0, num(v, "pixelCount", 0))
         ports.append((b + PRE.get(pt, 0) if b else 0, px, o.get("portNumber")))
     act = [p for p in ports if p[0]]
     print("  BBB48String %s, Pixel Timing %d (%s), %d active ports, %d pixels total, enabled=%s" % (co.get("subType", ""), pt, NAMES[pt], len(act), sum(p[1] for p in act), co.get("enabled")))
-    tf = int(co.get("targetFps", 20)); avail = 1000 // tf - (RESET[pt] + 200) / 1000.0
+    tf = num(co, "targetFps", 20)
+    tf = tf if 1 <= tf <= 1000 else 20; avail = 1000 // tf - (RESET[pt] + 200) / 1000.0
     over = [(p[2], p[1], p[0] * 8 * BITP / 1e6) for p in act if p[0] * 8 * BITP / 1e6 > avail]
     if over:
         for port, px, ms in over:
@@ -113,24 +130,36 @@ def wire(proto, n):
     if proto in ("sm16716", "sm16726"): return (50 + n * 25 + 7) // 8
     if proto in ("tlc59711", "tlc5971"): return ((n + 3) // 4) * 28
     return 4 + n * 4 + max(4, (n + 15) // 16)          # APA102 family
+# a damaged or hand-edited file must be reported, never crash the check
+def num(d, k, dflt):
+    try: v = float(d.get(k))
+    except (TypeError, ValueError, OverflowError): return dflt
+    return int(v) if -1e9 < v < 1e9 else dflt
+def dicts(x): return [i for i in x if isinstance(i, dict)] if isinstance(x, list) else []
+def text(d, k, dflt):
+    v = d.get(k)
+    return v if isinstance(v, str) and v else dflt
 def load(p):
-    try: return json.load(open(p))
-    except Exception: return {}
+    try:
+        with open(p) as f: d = json.load(f)
+    except (IOError, OSError): return {}
+    except Exception: d = None
+    return d if isinstance(d, dict) else None
 pru_bytes = 0
-for co in load(sys.argv[1]).get("channelOutputs", []):
+for co in dicts((load(sys.argv[1]) or {}).get("channelOutputs")):
     if co.get("type") == "BBB48String" and co.get("enabled", 1):
-        for o in co.get("outputs", []):
+        for o in dicts(co.get("outputs")):
             for key in ("virtualStrings", "virtualStringsB", "virtualStringsC", "virtualStringsD"):
-                for v in o.get(key, []) or []:
-                    od = v.get("colorOrder") or "RGB"; sx = od.endswith("16"); k = len(od) - (2 if sx else 0)
-                    pru_bytes += (int(v.get("pixelCount", 0)) + int(v.get("nullNodes", 0)) + int(v.get("endNulls", 0))) * (k * 2 if sx else k)
+                for v in dicts(o.get(key)):
+                    od = text(v, "colorOrder", "RGB"); sx = od.endswith("16"); k = len(od) - (2 if sx else 0)
+                    pru_bytes += max(0, num(v, "pixelCount", 0) + num(v, "nullNodes", 0) + num(v, "endNulls", 0)) * (k * 2 if sx else k)
 spi, spi_ms = [], 0.0
-for co in load(sys.argv[2]).get("channelOutputs", []):
+for co in dicts((load(sys.argv[2]) or {}).get("channelOutputs")):
     if co.get("type") == "SPIPixels" and co.get("enabled", 1):
-        for o in co.get("outputs", []):
-            px = sum(int(v.get("pixelCount", 0)) + int(v.get("nullNodes", 0)) + int(v.get("endNulls", 0)) for v in o.get("virtualStrings", []) or [])
+        for o in dicts(co.get("outputs")):
+            px = sum(max(0, num(v, "pixelCount", 0) + num(v, "nullNodes", 0) + num(v, "endNulls", 0)) for v in dicts(o.get("virtualStrings")))
             if not px: continue
-            pr = str(o.get("protocol", "apa102")).lower(); hz = float(o.get("spiSpeed") or SPEED.get(pr, 1e6)); nb = wire(pr, px)
+            pr = str(o.get("protocol", "apa102")).lower(); hz = num(o, "spiSpeed", 0); hz = float(hz) if hz > 0 else SPEED.get(pr, 1e6); nb = wire(pr, px)
             spi_ms += 1.2 * (1.0569 * nb * 8 * 1000.0 / hz + 0.1304 * nb / 1000.0 + 0.3863 * (-(-nb // 4096)))
             spi.append((pr, px))
 prep = pru_bytes * 0.031 / 1000.0

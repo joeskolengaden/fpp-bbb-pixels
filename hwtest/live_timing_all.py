@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-live_timing_all.py - measure the pulses every Pixel Timing preset (0-18) really puts on the pad, and compare them with
+live_timing_all.py - measure the pulses every Pixel Timing preset (0-21) really puts on the pad, and compare them with
 the datasheet windows of the chips that preset is meant for.
 
 Method (no scope, no ESP32): pinduty reads the pad through the GPIO input register and counts high/low samples inside frames
@@ -39,6 +39,9 @@ W = {
     16: ("TM1908", 0, (200, 280), (400, 560), 830),
     17: ("LPD1886 8-bit", 0, (150, 280), (450, 1000), 800),
     18: ("LC8812/LC8812B", 0, (150, 450), (600, 900), 1150),
+    19: ("TM1804 low speed", 0, (500, 900), (1600, 2000), 2400),   # datasheet; period 2.5 us nominal
+    20: ("GW6205", 0, (600, 900), (1450, 1800), 2300),             # no datasheet: around FPP 10's values
+    21: ("GE8822", 0, (280, 470), (850, 1150), 1300),
 }
 
 

@@ -43,6 +43,7 @@ BAD = [  # name, config overrides, what the driver must do
 ]
 SCR = "/opt/fpp/src/pru/compileWS2811x.sh"
 ARGS = "/tmp/custom_args.log"
+MARK = "/tmp/fbp-test-running"     # tells scripts/preStart.sh to leave the compiler shim in place across fppd restarts
 
 
 def clamp(v, lo, hi):
@@ -131,6 +132,7 @@ def main():
     base, bk = fpp.backup_config(os.path.join(HERE, "results", "config-backups"))
     m.ssh("cp -p /home/fpp/media/config/co-bbbStrings.json /tmp/co-bbbStrings.exact")     # byte-exact copy: the API rewrites the JSON formatting
     print("starting pixel config saved to", bk)
+    m.ssh("touch %s" % MARK)
     m.ssh("sudo sh -c '[ -e %s.orig ] || cp %s %s.orig; cp %s.orig %s; sed -i \"2a echo ARGS \\$@ >> %s\" %s; : > %s; chmod 666 %s'" % (SCR, SCR, SCR, SCR, SCR, ARGS, SCR, ARGS, ARGS))
     want = [c for c in CASES if a.cases == "all" or c[0] in a.cases.split(",")]
     if a.cases == "presets":
@@ -179,7 +181,7 @@ def main():
     finally:
         try:
             fpp.testmode(False)
-            m.ssh("sudo cp %s.orig %s; rm -f %s" % (SCR, SCR, ARGS))
+            m.ssh("sudo cp %s.orig %s; rm -f %s %s" % (SCR, SCR, ARGS, MARK))
             m.ssh("cp -p /tmp/co-bbbStrings.exact /home/fpp/media/config/co-bbbStrings.json")
             fpp.restart()
         except Exception as e:

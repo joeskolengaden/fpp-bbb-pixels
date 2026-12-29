@@ -70,6 +70,9 @@ T0H/T1H/period below are the PRU's own `T0_TIME`/`T1_TIME`/`LOW_TIME` defines
 | 16 | **TM1908** | TM1908 RGB + 9-byte header (auto-switch mode, current) | 240/480/1250 |
 | 17 | **LPD1886 (8-bit)** | LPD1886 with GM floating | 200/600/1250 |
 | 18 | **LC8812 / LC8812B** | RGB, T1H inside both datasheet versions | 300/750/1250 |
+| 19 | **TM1804 / TM1809 low speed** | 400 kHz TM1804 (SET tied to VDD) | 700/1800/2500 |
+| 20 | **GW6205** | FPP 10.x values, no datasheet found | 750/1625/2375 |
+| 21 | **GE8822** | FPP 10.x values, no datasheet found; sent as 8-bit | 375/1000/1375 |
 
 ### Channel formats — via **color order** (any timing preset)
 | Order | Chip |
@@ -92,8 +95,9 @@ APA102 / SK9822 / HD107S / HD108 / WS2801 / LPD8806 / LPD6803 / P9813 / SM16716 
 | Patcher | File | Change | Rebuild |
 |---|---|---|---|
 | `patch_asm.py` | `pru/FalconWS281x.asm` | timing presets 2-10 + inverted-waveform GPIO-swap (TM1814/TM1829/TM1914) | runtime (fppd recompiles) |
-| `patch_bbb48string.py` | `channeloutput/BBB48String.cpp` | `pixelTiming` 2-10 → `-DPIXELTYPE_*`; preamble-profile flag (TM1814/TM1914/UCS7604); **faster `prepData`** (LUT pointer hoisted per virtual string + software prefetch of the channel map: ~1.6× faster frame preparation on the Cortex-A8, byte-identical output, proven by `test_prepdata.cpp`); **frame-budget log line** at start-up (longest port → ms on the wire → highest sustainable fps) | `libfpp-co-BBB48String.so` |
+| `patch_bbb48string.py` | `channeloutput/BBB48String.cpp` | `pixelTiming` 2-10 → `-DPIXELTYPE_*`, 11-21 → Custom defines; preamble-profile flag (TM1814/TM1914/UCS7604); **faster `prepData`** (LUT pointer hoisted per virtual string + software prefetch of the channel map: ~1.6× faster frame preparation on the Cortex-A8; 8-bit output byte-identical to stock, proven by `test_prepdata.cpp`); **16-bit brightness/gamma tables** for the `…16` colour orders; **smart receiver guard** (inverted timings fall back to Normal); **frame-budget log line** at start-up (longest port → ms on the wire → highest sustainable fps) | `libfpp-co-BBB48String.so` |
 | `patch_pixelstring.py` | `channeloutput/PixelString.cpp` | 5/6-ch + 16-bit (via `whiteOffset` sentinels 5/6/100+N); generalized `FlipPixels`; **generalized literal-byte preamble/trailer mechanism** (arbitrary bytes via synthetic decoration strings sourced from FPP's constant OFF channel, each carrying its own literal in `brightnessMap` — TM1814/TM1914/UCS7604 preambles, SM16825E current-gain trailer); fixes a latent FPP bug (uninitialized `brightnessMap` in the default `VirtualString` ctor could emit garbage on null pixels) | **`libfpp.so`** |
+| `patch_channeloutput.py` | `channeloutput/channeloutput.cpp` | a channel output entry with a wrong value is skipped with a warning instead of aborting fppd (`sanitize_config.inc`, built into the pixel and SPI drivers, does the same for values inside an entry) | **`libfpp.so`** |
 | `patch_ui.py` (+ `ui_limits.js`) | `www/co-pixelStrings.php` | dropdown 0-10 + chip color orders + **limits panel**: per-chip pixel limits by frame rate, a *Plan for* frame-rate menu, live per-port check with *Fix automatically*, and a confirm-before-save when a port would be cut off | none |
 
 All patch parts are independently guarded and idempotent, so the patchers also
@@ -219,7 +223,7 @@ headers or PRU toolchain available here to compile those for real.
 
 ## Caveats
 - **`pixelTiming` is per-output-instance** (all ports share one timing) — existing FPP behaviour.
-- **Core files** (`.asm`, `PixelString.cpp`, `BBB48String.cpp`, `co-pixelStrings.php`)
+- **Core files** (`.asm`, `PixelString.cpp`, `BBB48String.cpp`, `channeloutput.cpp`, `co-pixelStrings.php`)
   are overwritten by an FPP upgrade → **re-run `install.sh`** afterward (idempotent).
 - **FPP 6.x–9.x** (between 5.x and the 10.x line above): not targeted by either
   patcher set. The 5.x patchers will abort cleanly on a missing anchor (no partial
@@ -228,8 +232,9 @@ headers or PRU toolchain available here to compile those for real.
 
 ## Verify
 - **`sudo bash selftest.sh`** — checks the PixelString channel maps (all chip
-  modes, all preambles/trailer) against the live `libfpp`, compiles all 11 PRU
-  presets (if an output is configured), and the SPIPixels factory symbol. Run
+  modes, all preambles/trailer) against the live `libfpp`, compiles the PRU code
+  for every named timing and for the Custom waveform presets 11-21 use (if an
+  output is configured), checks that bad settings are contained, and the SPIPixels factory symbol. Run
   automatically with `--test`.
 - **On the wire:** the BeagleBone pad confirms idle level and the 1-bit low time.
   An ESP32 analyzer or a scope is what would resolve the 0-bit, which is shorter
